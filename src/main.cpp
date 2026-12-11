@@ -33,6 +33,7 @@ bool isMixtureDroppedToContainer = false;
 bool isDataUploadedToDatabase = false;
 float mixtureTemperature = 0;
 int mixtureMoisture = 0;
+float lastValidTemperature = NAN;
 
 int soilAddingAttempt = 0;
 int foodAddingAttempt = 0;
@@ -45,9 +46,7 @@ bool isSoilTemperatureOk = false;
 float soilMoistureLevel = 0.0;
 float soilTemperature = 0.0;
 int soilMoistureAttempt = 0;
-int soilTemperatureAttempt = 0;
 const int maxSoilMoistureAttempt = 3;
-const int maxSoilTemperatureAttempt = 3;
 
 
 // ACTIVITY LIST
@@ -395,8 +394,8 @@ float getSoilMoistureLevel() {
 #define MIN_WEIGHT_VALID_GRAMS -20.0f
 #define MAX_WEIGHT_VALID_GRAMS 2000.0f
 
-float targetFoodWeight = 100;
-float targetSoilWeight = 900;
+float targetFoodWeight = 300;
+float targetSoilWeight = 700;
 
 
 HX711 scale;
@@ -464,8 +463,16 @@ float getWeight(int validSample = 10, float tolerance = 20.0f)
 }
 
 void setTareWeight (){
-  // tareWeight = getWeight();
-  tareWeight = 0;
+
+  float weight = getWeight();
+  if (weight  > targetFoodWeight + targetSoilWeight) {
+    Serial.printf("BATCH WEIGHT ENOUGH. PROCEED TO MIXING");
+    return;
+    tareWeight = 0.0f;
+  }
+
+  tareWeight = weight;
+
   Serial.printf("[SCALE] TARE WEIGHT SET TO %.2f\n", tareWeight);
 }
 
@@ -576,7 +583,7 @@ bool isSoilWeightEnough(){
 
 /* -----------------WIFI CONTROLLER------------------------- */
 #define WIFI_SSID     "TP-Link_DADB"
-#define WIFI_PASSWORD "24446666678"
+#define WIFI_PASSWORD "88888888"
 
 // #define WIFI_SSID     "yourWifiSsid"
 // #define WIFI_PASSWORD "yourWifiPassword"
@@ -1263,6 +1270,9 @@ float getTemperature()
 
     // Calculate temperature
     float temperature = thermometer.temperature(RNOMINAL, RREF);
+    if (!isnan(temperature) && temperature >= 0.0f && temperature <= 50.0f) {
+        lastValidTemperature = temperature;
+    }
 
     // Print diagnostics
     // Serial.printf(
@@ -1300,6 +1310,7 @@ void thermometerController()
 #define SENSOR_STEPPER_HOME_PIN 34
 #define SOIL_COVER_LIMIT_SWITCH_PIN 36 // VP
 #define FOOD_COVER_LIMIT_SWITCH_PIN 39 // VN
+
 
 
 volatile bool foodCoverOpenedFlag = false;
@@ -1394,15 +1405,15 @@ bool isSensorStepperAtHome() {
 #define MIXER_STEPPER_MAX_SPEED 50 // DITO BABAGUHIN BILIS NG MIXER
 #define MIXER_STEPPER_ACCELERATION 10
 
-#define MIXER_STEPPER_MIXING_SPEED 5
+#define MIXER_STEPPER_MIXING_SPEED 10
 #define MIXER_STEPPER_MIXING_ACCELERATION 5
-#define MIXER_STEPPER_DROPPING_SPEED 5
+#define MIXER_STEPPER_DROPPING_SPEED 10
 #define MIXER_STEPPER_DROPPING_ACCELERATION 5
 
 #define MIXER_STEPPER_HOMING_SPEED 5
 #define MIXER_STEPPER_HOMING_ACCELERATION 1
 
-#define SENSOR_STEPPER_MAX_STEPS 24000
+#define SENSOR_STEPPER_MAX_STEPS 24000 //24000 original
 #define GATE_STEPPER_MAX_STEPS 8000
 #define MIXER_STEPPER_MAX_STEPS 8000
 #define MIXER_STEPPER_MIXING_STEPS 100    // DITO MABABAGO GAANO KATAGAL MAGMIX YUNG MIXER
@@ -1522,30 +1533,30 @@ void mixFoodAndSoil(int rotation = 2) {
     mixerStepper.setAcceleration(MIXER_STEPPER_MIXING_ACCELERATION);
     mixerStepper.setCurrentPosition(0);
 
-    // for (int i = 0; i < rotation; i++) {
-    //     Serial.printf("[MIXER] ROTATION %d/%d - FORWARD\n", i + 1, rotation);
+    for (int i = 0; i < rotation; i++) {
+        Serial.printf("[MIXER] ROTATION %d/%d - FORWARD\n", i + 1, rotation);
 
-    //     mixerStepper.moveTo(MIXER_STEPPER_MIXING_STEPS);
+        mixerStepper.moveTo(MIXER_STEPPER_MIXING_STEPS);
 
-    //     while (mixerStepper.distanceToGo() != 0) {
-    //         mixerStepper.run();
-    //     }
+        while (mixerStepper.distanceToGo() != 0) {
+            mixerStepper.run();
+        }
 
-    //     Serial.printf("[MIXER] ROTATION %d/%d - REVERSE\n", i + 1, rotation);
+        Serial.printf("[MIXER] ROTATION %d/%d - REVERSE\n", i + 1, rotation);
 
-    //     mixerStepper.moveTo(-MIXER_STEPPER_MIXING_STEPS);
+        mixerStepper.moveTo(-MIXER_STEPPER_MIXING_STEPS);
 
-    //     while (mixerStepper.distanceToGo() != 0) {
-    //         mixerStepper.run();
-    //     }
-    // }
+        while (mixerStepper.distanceToGo() != 0) {
+            mixerStepper.run();
+        }
+    }
 
     
-    mixerStepper.moveTo(1000);
+    // mixerStepper.moveTo(1000);
 
-    while (mixerStepper.distanceToGo() != 0) {
-        mixerStepper.run();
-    }
+    // while (mixerStepper.distanceToGo() != 0) {
+    //     mixerStepper.run();
+    // }
 
 
     Serial.println("[MIXER] MIXING COMPLETE");
@@ -1660,7 +1671,7 @@ void lcdUpdateWeight(float foodWeight, float soilWeight)
     if (!firstRun)
     {
         lcd.setCursor(0, 2);
-        lcd.print("FOOD:0000 SOIL:0000");
+        lcd.print("FOOD:0000gSOIL:0000g");
         firstRun = true;
     }
 
@@ -1749,9 +1760,10 @@ void setup() {
 
   setupMachineFeedback();
   setupStepperMotors();
-  // homeSteppers();
+  homeSteppers();
 
-  turnOnSoilDispenser();
+  // turnOnSoilDispenser();
+  // lowerSensorProbe();
 
 
   soilLevel = getSoilLevel();
@@ -1759,23 +1771,13 @@ void setup() {
   mixtureTemperature = getTemperature();
   mixtureMoisture = getSoilMoistureLevel();
 
-  writeBatchRecord();
+  // writeBatchRecord();
   updateFoodLevelToFirebase();
   updateSoilLevelToFirebase();
   writeActivityNameListToFirebase();
   writeActivityDescriptionListToFirebase();
   updateActivityToFirebase("Idle");
 
-  // mixerStepper.setMaxSpeed(200);
-  // mixerStepper.setAcceleration(10);
-
-  // while (true){
-  //   mixerStepper.move(5000);
-
-  //     while (mixerStepper.distanceToGo() != 0) {
-  //         mixerStepper.run();
-  //     }
-  // }
 
 
 }
@@ -1850,7 +1852,6 @@ void resetBatchFlags() {
 
     // SENSOR RETRY COUNTERS
     soilMoistureAttempt = 0;
-    soilTemperatureAttempt = 0;
 
     // BATCH SENSOR READINGS
     mixtureTemperature = 0.0f;
@@ -1906,6 +1907,12 @@ void mainController() {
 
             if (!processingBatch){
                   updateActivityToFirebase("Idle");
+
+                currentWeight = getWeight();
+                
+                if (currentWeight >= 1000){
+                   processingBatch = true;
+                }
 
                 if (foodLevel >= 10.00 && soilLevel >= 10.00){
                   Serial.println (" FOOD AND SOIL LEVEL IS SUFFICIENT. STARTING BATCH PROCESS NOW.");
@@ -2055,27 +2062,16 @@ void mainController() {
                     }
                 }
 
-              if (!isSoilTemperatureOk) 
+              if (!isSoilTemperatureOk &&
+                  !isnan(lastValidTemperature) &&
+                  lastValidTemperature >= 0.0f &&
+                  lastValidTemperature <= 50.0f)
               {
-                static int maxSoilTemperatureAttempt = 3;
-                static int soilTemperatureAttempt = 0;
-
-                if (soilTemperatureAttempt < maxSoilTemperatureAttempt)
-                {
-                    soilTemperatureAttempt++;
-
-                    soilTemperature = getTemperature();
-                    isSoilTemperatureOk = (soilTemperature >= 0 && soilTemperature <= 50);
-
-                    Serial.printf("[SENSOR] SOIL TEMPERATURE: %.2f C | ATTEMPT: %d/%d\n", soilTemperature, soilTemperatureAttempt, maxSoilTemperatureAttempt
-                    );
-                }
-
-                  if (!isSoilTemperatureOk && soilTemperatureAttempt >= maxSoilTemperatureAttempt)
-                  {
-                      Serial.println("[SENSOR] Soil temperature reading failed after 3 attempts.");
-                  }
-            }
+                soilTemperature = lastValidTemperature;
+                mixtureTemperature = lastValidTemperature;
+                isSoilTemperatureOk = true;
+                //Serial.printf("[SENSOR] USING LAST VALID TEMPERATURE: %.2f C\n", soilTemperature);
+              }
 
           }
             
